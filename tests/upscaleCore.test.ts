@@ -101,3 +101,24 @@ describe('upscaleImage', () => {
     for (let i = 3; i < out.data.length; i += 4) expect(out.data[i]).toBe(255)
   })
 })
+
+describe('upscaleImage transparent input', () => {
+  it('feeds the model visible colour, not black, under fully transparent pixels', async () => {
+    // 2x1: opaque white | fully transparent (premultiplied canvases give 0,0,0,0 here)
+    const img: RasterImage = {
+      width: 2,
+      height: 1,
+      data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 0]),
+    }
+    let minSeen = 1
+    const spy: UpscaleDeps = {
+      ...deps,
+      async run(input, w, h) {
+        minSeen = Math.min(minSeen, ...input)
+        return deps.run(input, w, h)
+      },
+    }
+    await upscaleImage(img, { tile: 256, pad: 2, modelScale: 4, outScale: 4 }, spy)
+    expect(minSeen).toBe(1)
+  })
+})

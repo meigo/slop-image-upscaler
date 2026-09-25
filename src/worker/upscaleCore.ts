@@ -7,6 +7,7 @@ import {
   alphaOf,
   setAlpha,
   resizeChannelBilinear,
+  bleedTransparent,
 } from './pixels'
 
 export interface UpscaleOptions {
@@ -35,9 +36,11 @@ export async function upscaleImage(
     height: img.height * outScale,
     data: new Uint8ClampedArray(img.width * outScale * img.height * outScale * 4),
   }
+  const alpha = hasAlpha(img)
+  const src = alpha ? bleedTransparent(img) : img
   const rects = planTiles(img.width, img.height, tile)
   for (const [i, r] of rects.entries()) {
-    const t = extractTile(img, r, pad)
+    const t = extractTile(src, r, pad)
     const y = await deps.run(toPlanarRgb(t), t.width, t.height)
     let up = fromPlanarRgb(y, t.width * modelScale, t.height * modelScale)
     // Downscale the whole padded tile, then crop: the pad keeps the resize kernel off the seam.
@@ -45,7 +48,7 @@ export async function upscaleImage(
     pasteTile(out, up, r, pad, outScale)
     opts.onTile?.(i + 1, rects.length)
   }
-  if (hasAlpha(img))
+  if (alpha)
     setAlpha(out, resizeChannelBilinear(alphaOf(img), img.width, img.height, out.width, out.height))
   return out
 }

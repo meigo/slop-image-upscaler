@@ -66,3 +66,38 @@ export function resizeChannelBilinear(
   }
   return out
 }
+
+/** Copy of `img` whose fully transparent pixels take the colour of the nearest visible pixel
+ *  (4-neighbour BFS). Canvases store premultiplied colour, so transparent pixels arrive as black;
+ *  the RGB-only model would smear that black into anti-aliased edges as a dark fringe. */
+export function bleedTransparent(img: RasterImage): RasterImage {
+  const { width: w, height: h } = img
+  const data = img.data.slice()
+  const done = new Uint8Array(w * h)
+  const queue = new Int32Array(w * h)
+  let tail = 0
+  for (let i = 0; i < w * h; i++)
+    if (data[i * 4 + 3] > 0) {
+      done[i] = 1
+      queue[tail++] = i
+    }
+  for (let head = 0; head < tail; head++) {
+    const i = queue[head]
+    const x = i % w
+    const y = (i - x) / w
+    for (const j of [
+      x > 0 ? i - 1 : -1,
+      x < w - 1 ? i + 1 : -1,
+      y > 0 ? i - w : -1,
+      y < h - 1 ? i + w : -1,
+    ]) {
+      if (j < 0 || done[j]) continue
+      done[j] = 1
+      data[j * 4] = data[i * 4]
+      data[j * 4 + 1] = data[i * 4 + 1]
+      data[j * 4 + 2] = data[i * 4 + 2]
+      queue[tail++] = j
+    }
+  }
+  return { width: w, height: h, data }
+}

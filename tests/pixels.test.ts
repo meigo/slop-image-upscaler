@@ -6,6 +6,7 @@ import {
   alphaOf,
   resizeChannelBilinear,
   setAlpha,
+  bleedTransparent,
 } from '../src/worker/pixels'
 
 describe('planar RGB', () => {
@@ -52,5 +53,23 @@ describe('resizeChannelBilinear', () => {
     expect(out[0]).toBe(0)
     expect(out[7]).toBe(255)
     for (let i = 1; i < 8; i++) expect(out[i]).toBeGreaterThanOrEqual(out[i - 1])
+  })
+})
+
+describe('bleedTransparent', () => {
+  it('fills fully transparent pixels with the nearest visible colour, alpha untouched', () => {
+    // row: red(opaque) | transparent black | transparent black | blue(alpha 128)
+    const img = {
+      width: 4,
+      height: 1,
+      data: new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 128]),
+    }
+    const out = bleedTransparent(img)
+    expect([...out.data]).toEqual([255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 255, 0, 0, 0, 255, 128])
+    expect([...img.data.subarray(4, 8)]).toEqual([0, 0, 0, 0]) // input not mutated
+  })
+  it('leaves a fully transparent image as is', () => {
+    const img = { width: 2, height: 1, data: new Uint8ClampedArray(8) }
+    expect([...bleedTransparent(img).data]).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
   })
 })
