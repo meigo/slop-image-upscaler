@@ -171,3 +171,17 @@ image per model; check seams at 400% zoom, export in all three formats.
 
 Batch processing / zip export, denoise-strength control (general-x4v3 `dni`),
 pixel-art scalers, persistence/autosave, project files, light theme.
+
+## Verification log (Task 3)
+
+general-x4v3, one 64×64 tile, onnxruntime-web 1.30.0 (WASM binaries from jsDelivr).
+
+| Browser | Server | isolated | webgpu ms (64²) | wasm ms (64²) | HF fetch | COEP value used |
+|---|---|---|---|---|---|---|
+| Chrome (macOS) | vite dev | true | 380 | 1423 | ok | require-corp |
+| Chrome (macOS) | wrangler dev (dist + _headers) | true | 245 | 1348 | ok | require-corp |
+| Safari 26 | — | pending: user runs it in the final QA round | | | | |
+
+Findings: the WebGPU build uses `ort-wasm-simd-threaded.asyncify.wasm` (26.8 MB); Vite emits it into
+`dist/assets`, so `public/.assetsignore` (`*.wasm`) keeps it out of the deploy. ORT still loads it
+from jsDelivr at runtime.
