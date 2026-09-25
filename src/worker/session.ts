@@ -3,11 +3,18 @@ import type { Ep } from '../types'
 
 // The WebGPU .wasm (~28 MB) is over Cloudflare's 25 MiB per-asset limit, so all ORT binaries
 // come from jsDelivr, pinned to the exact version bundled here.
-ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ort.env.versions.web}/dist/`
+const CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ort.env.versions.web}`
+ort.env.wasm.wasmPaths = `${CDN}/dist/`
 // Threads need SharedArrayBuffer, i.e. a cross-origin-isolated page (public/_headers).
 ort.env.wasm.numThreads = self.crossOriginIsolated
   ? Math.min(8, navigator.hardwareConcurrency || 4)
   : 1
+
+/** Whether the CDN serving ORT's binaries answers (used to classify session-creation failures). */
+export async function engineReachable(): Promise<boolean> {
+  const res = await fetch(`${CDN}/package.json`, { method: 'HEAD' })
+  return res.ok
+}
 
 export async function createSession(
   model: Uint8Array,

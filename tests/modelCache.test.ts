@@ -62,3 +62,22 @@ describe('loadModel', () => {
     expect([...(await loadModel('/m.onnx', () => {}, null, okFetch))]).toEqual([...bytes])
   })
 })
+
+describe('loadModel size check', () => {
+  it('rejects and does not cache a body of the wrong size (captive portal, proxy page)', async () => {
+    const cache = memCache()
+    const html = (async () =>
+      new Response('<html>login</html>', {
+        headers: { 'content-type': 'text/html' },
+      })) as unknown as typeof fetch
+    await expect(loadModel('/m.onnx', () => {}, cache, html, 6)).rejects.toBeInstanceOf(
+      ModelDownloadError,
+    )
+    expect(cache.store.size).toBe(0)
+  })
+  it('accepts a body of the expected size', async () => {
+    const cache = memCache()
+    expect([...(await loadModel('/m.onnx', () => {}, cache, okFetch, 6))]).toEqual([...bytes])
+    expect(cache.store.size).toBe(1)
+  })
+})

@@ -17,12 +17,14 @@ export async function openModelCache(): Promise<CacheLike | null> {
 }
 
 /** Model bytes from the cache, or downloaded with progress and then cached. Only a complete
- *  download is cached — a partial file would make every later session creation fail. */
+ *  download of the expected size is cached — a partial file, or a 200 that is really a captive
+ *  portal or proxy page, would make every later session creation fail. */
 export async function loadModel(
   url: string,
   onProgress: (loaded: number, total: number) => void,
   cache: CacheLike | null,
   fetchFn: typeof fetch = fetch,
+  expectedBytes?: number,
 ): Promise<Uint8Array> {
   const hit = await cache?.match(url)
   if (hit) return new Uint8Array(await hit.arrayBuffer())
@@ -44,6 +46,8 @@ export async function loadModel(
   } catch (err) {
     throw new ModelDownloadError(err instanceof Error ? err.message : String(err))
   }
+  if (expectedBytes !== undefined && loaded !== expectedBytes)
+    throw new ModelDownloadError(`got ${loaded} bytes, expected ${expectedBytes}`)
   const bytes = new Uint8Array(loaded)
   let o = 0
   for (const c of chunks) {

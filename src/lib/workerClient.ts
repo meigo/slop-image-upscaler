@@ -37,7 +37,7 @@ export class UpscalerClient {
     onProgress: (p: UpscaleProgress) => void,
     onEp: (ep: Ep) => void,
   ): Promise<RasterImage> {
-    this.pending?.reject(new Error('cancelled')) // a new call supersedes any unsettled job
+    if (this.pending) this.cancel() // a new call supersedes (and stops) any unsettled job
     const jobId = ++this.jobId
     const worker = this.worker
     return new Promise<RasterImage>((resolve, reject) => {

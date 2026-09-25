@@ -22,7 +22,9 @@
     ? MAX_PIXELS_APPLE_TOUCH
     : MAX_PIXELS_DESKTOP
 
-  let original = $state<RasterImage | null>(null)
+  let original = $state<RasterImage | null>(null) // what gets upscaled (maybe downscaled to fit)
+  let source: RasterImage | null = null // the image as loaded, full resolution
+  let downscaledFor: Scale | null = null // the scale `original` was shrunk to fit
   let result = $state<RasterImage | null>(null)
   let sourceName = $state<string | undefined>(undefined)
   let modelId = $state<ModelId>(DEFAULT_MODEL)
@@ -61,7 +63,8 @@
     try {
       const img = await fileToRasterImage(file)
       if (running) cancel()
-      original = img
+      original = source = img
+      downscaledFor = null
       result = null
       sourceName = file.name
       tooBig = null // a size-cap dialog belongs to the image it was raised for
@@ -76,6 +79,12 @@
   function settingsChanged() {
     result = null
     saveNotice = null
+    // A downscale only fits the scale it was made for: go back to full resolution, and let the
+    // size check on the next Upscale decide again.
+    if (source && downscaledFor !== null && scale !== downscaledFor) {
+      original = source
+      downscaledFor = null
+    }
   }
 
   function upscale() {
@@ -91,6 +100,7 @@
   function acceptDownscale() {
     if (!original || !tooBig) return
     original = resizeImage(original, tooBig.w, tooBig.h)
+    downscaledFor = scale
     tooBig = null
     void run(original)
   }
@@ -121,7 +131,7 @@
     } catch (err) {
       if (err instanceof Error && err.message === 'cancelled') return
       if (err instanceof UpscaleError && err.kind === 'download')
-        error = { text: "Couldn't download the model. Check your connection.", retry: true }
+        error = { text: "Couldn't download the model files. Check your connection.", retry: true }
       else
         error = {
           text: `Upscaling failed (${err instanceof Error ? err.message : String(err)}). Try a smaller image or the General model.`,
@@ -144,10 +154,12 @@
     saveNotice = null
     try {
       const blob = await encodeImage(result, format, quality)
-      if (blob.type !== format)
-        saveNotice = `This browser can't encode ${format.split('/')[1].toUpperCase()}; saved as ${blob.type.split('/')[1].toUpperCase()}.`
       const outcome = await saveImage(blob, exportName(sourceName, scale, blob.type))
-      if (outcome === 'saved' && !saveNotice) saveNotice = 'Saved.'
+      if (outcome !== 'saved') return
+      saveNotice =
+        blob.type === format
+          ? 'Saved.'
+          : `This browser can't encode ${format.split('/')[1].toUpperCase()}; saved as ${blob.type.split('/')[1].toUpperCase()}.`
     } catch (err) {
       error = {
         text: `Save failed: ${err instanceof Error ? err.message : String(err)}`,

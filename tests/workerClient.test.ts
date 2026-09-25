@@ -86,15 +86,16 @@ describe('UpscalerClient', () => {
     await expect(p2).resolves.toBeDefined()
     expect(progress).toEqual([])
   })
-  it('a new call supersedes an unsettled one', async () => {
+  it('a new call supersedes an unsettled one and stops its worker', async () => {
     instances.length = 0
     const c = new UpscalerClient()
     const p1 = c.upscale(img(), 'general', 4, false, noop, noop)
     const p2 = c.upscale(img(), 'anime', 4, false, noop, noop)
     await expect(p1).rejects.toThrow('cancelled')
-    const w = instances[0]
-    w.emit({ type: 'result', jobId: w.posted[0].jobId, image: img() }) // stale
-    w.emit({ type: 'result', jobId: w.posted[1].jobId, image: img() })
+    const [old, fresh] = instances
+    expect(old.terminated).toBe(true) // otherwise two jobs share one ORT session
+    old.emit({ type: 'result', jobId: old.posted[0].jobId, image: img() }) // stale
+    fresh.emit({ type: 'result', jobId: fresh.posted[0].jobId, image: img() })
     await expect(p2).resolves.toBeDefined()
   })
 })

@@ -3,7 +3,8 @@ import type { Ep, InferenceSession } from './sessionTypes'
 import type { RasterImage, UpscaleRequest, WorkerResponse } from '../types'
 import { MODELS } from '../lib/models'
 import { loadModel, openModelCache, ModelDownloadError } from '../lib/modelCache'
-import { createSession, runTile } from './session'
+import { createSession, engineReachable, runTile } from './session'
+import { classifyInitError } from './engineCheck'
 import { upscaleImage } from './upscaleCore'
 import { withCpuRetry } from './retry'
 
@@ -52,9 +53,15 @@ self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
             progress: { phase: 'download', loaded, total: total || model.bytes },
           }),
         await openModelCache(),
+        fetch,
+        model.bytes,
       )
       post({ type: 'progress', jobId, progress: { phase: 'init' } })
-      current = { key, ...(await createSession(bytes, forceWasm)) }
+      try {
+        current = { key, ...(await createSession(bytes, forceWasm)) }
+      } catch (err) {
+        throw await classifyInitError(err, engineReachable)
+      }
     }
     const { session, ep } = current
     post({ type: 'ep', jobId, ep })
