@@ -1,7 +1,8 @@
 export interface RasterImage {
   width: number
   height: number
-  data: Uint8ClampedArray // RGBA, length = width*height*4
+  // ArrayBuffer-backed (not SharedArrayBuffer), so it goes straight into ImageData without a copy.
+  data: Uint8ClampedArray<ArrayBuffer> // RGBA, length = width*height*4
 }
 
 export type Ep = 'webgpu' | 'wasm'
