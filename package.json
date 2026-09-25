@@ -5,6 +5,11 @@
   "type": "module",
   "description": "Client-side AI image upscaler (Real-ESRGAN) — nothing uploaded",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/meigo/slop-image-upscaler.git"
+  },
+  "homepage": "https://slop-image-upscaler.meigo.workers.dev/",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
