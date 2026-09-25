@@ -12,7 +12,7 @@
     height,
   }: {
     original: RasterImage
-    result: RasterImage
+    result: RasterImage | null // null: not upscaled yet, right half shows a placeholder
     viewport: Viewport
     width: number // view space = output pixels
     height: number
@@ -32,7 +32,9 @@
     canvas.getContext('2d')!.putImageData(new ImageData(img.data, img.width, img.height), 0, 0)
   }
   $effect(() => paint(origCanvas, original))
-  $effect(() => paint(resultCanvas, result))
+  $effect(() => {
+    if (result) paint(resultCanvas, result)
+  })
 
   function wheel(e: WheelEvent) {
     e.preventDefault()
@@ -102,8 +104,14 @@
       style:transform={`translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`}
       style:--zoom={viewport.zoom}
     >
-      <canvas bind:this={resultCanvas} style:width={`${width}px`} style:height={`${height}px`}
-      ></canvas>
+      {#if result}
+        <canvas bind:this={resultCanvas} style:width={`${width}px`} style:height={`${height}px`}
+        ></canvas>
+      {:else}
+        <div class="placeholder" style:width={`${width}px`} style:height={`${height}px`}>
+          <span>Not upscaled yet</span>
+        </div>
+      {/if}
     </div>
   </div>
   <span class="tag left">Original</span>
@@ -158,6 +166,17 @@
     --check: calc(16px / var(--zoom, 1));
     background: repeating-conic-gradient(var(--color-check-b) 0% 25%, var(--color-check-a) 0% 50%) 0
       0 / var(--check) var(--check);
+  }
+  .placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: calc(2px / var(--zoom, 1)) dashed var(--color-line);
+    box-sizing: border-box;
+  }
+  .placeholder span {
+    color: var(--color-muted);
+    font-size: calc(12px / var(--zoom, 1));
   }
   .tag {
     position: absolute;

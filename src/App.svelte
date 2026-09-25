@@ -45,7 +45,7 @@
   // View space = output pixels, known before the run so the panes don't jump when it lands.
   const viewW = $derived(original ? original.width * scale : 0)
   const viewH = $derived(original ? original.height * scale : 0)
-  const twoColumn = $derived(mode === 'side' || !result)
+  const twoColumn = $derived(mode === 'side')
 
   function fit() {
     const cw = twoColumn ? (viewsW - 2) / 2 : viewsW
@@ -67,7 +67,6 @@
       tooBig = null // a size-cap dialog belongs to the image it was raised for
       error = dropError = saveNotice = null
       viewport.touched = false
-      mode = 'side'
     } catch {
       dropError = "That file isn't an image this browser can open."
       if (original) error = { text: dropError, retry: false }
@@ -76,7 +75,6 @@
 
   function settingsChanged() {
     result = null
-    mode = 'side'
     saveNotice = null
   }
 
@@ -120,7 +118,6 @@
         (p) => (stage = describe(p)),
         (e) => (ep = e),
       )
-      mode = 'split'
     } catch (err) {
       if (err instanceof Error && err.message === 'cancelled') return
       if (err instanceof UpscaleError && err.kind === 'download')
@@ -215,7 +212,7 @@
 {:else}
   <div class="app-grid">
     <div class="views" class:side={twoColumn} bind:clientWidth={viewsW} bind:clientHeight={viewsH}>
-      {#if result && mode === 'split'}
+      {#if mode === 'split'}
         <CompareView {original} {result} {viewport} width={viewW} height={viewH} />
       {:else}
         <ImagePane

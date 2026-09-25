@@ -69,7 +69,6 @@
           class="icon-btn"
           class:ui-on={mode === 'split'}
           aria-pressed={mode === 'split'}
-          disabled={!hasResult}
           onclick={() => (mode = 'split')}
           title="Split"><SquareSplitHorizontal size={16} /></button
         >
