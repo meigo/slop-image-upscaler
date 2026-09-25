@@ -64,6 +64,7 @@
       original = img
       result = null
       sourceName = file.name
+      tooBig = null // a size-cap dialog belongs to the image it was raised for
       error = dropError = saveNotice = null
       viewport.touched = false
       mode = 'side'

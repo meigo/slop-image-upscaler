@@ -5,6 +5,7 @@ import { MODELS } from '../lib/models'
 import { loadModel, openModelCache, ModelDownloadError } from '../lib/modelCache'
 import { createSession, runTile } from './session'
 import { upscaleImage } from './upscaleCore'
+import { withCpuRetry } from './retry'
 
 const resizer = pica({ features: ['js', 'wasm'] }) // no nested workers inside our worker
 let current: { key: string; session: InferenceSession; ep: Ep } | null = null
@@ -28,13 +29,19 @@ async function lanczos(img: RasterImage, tw: number, th: number): Promise<Raster
   }
 }
 
+async function resetSession(): Promise<void> {
+  const s = current?.session
+  current = null
+  await s?.release().catch(() => {})
+}
+
 self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
-  const { jobId, image, modelId, scale, forceWasm } = e.data
-  try {
+  const { jobId, image, modelId, scale } = e.data
+
+  async function run(forceWasm: boolean): Promise<RasterImage> {
     const key = `${modelId}:${forceWasm}`
     if (current?.key !== key) {
-      await current?.session.release()
-      current = null
+      await resetSession()
       const model = MODELS[modelId]
       const bytes = await loadModel(
         model.url,
@@ -51,7 +58,7 @@ self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
     }
     const { session, ep } = current
     post({ type: 'ep', jobId, ep })
-    const out = await upscaleImage(
+    return upscaleImage(
       image,
       {
         tile: ep === 'webgpu' ? 512 : 256,
@@ -63,6 +70,15 @@ self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
       },
       { run: (input, w, h) => runTile(session, input, w, h), resize: lanczos },
     )
+  }
+
+  try {
+    const out = await withCpuRetry(run, {
+      forceWasm: e.data.forceWasm,
+      isGpu: () => current?.ep === 'webgpu',
+      retryable: (err) => !(err instanceof ModelDownloadError),
+      reset: resetSession,
+    })
     post({ type: 'result', jobId, image: out }, [out.data.buffer])
   } catch (err) {
     post({
