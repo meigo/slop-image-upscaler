@@ -185,3 +185,20 @@ general-x4v3, one 64×64 tile, onnxruntime-web 1.30.0 (WASM binaries from jsDeli
 Findings: the WebGPU build uses `ort-wasm-simd-threaded.asyncify.wasm` (26.8 MB); Vite emits it into
 `dist/assets`, so `public/.assetsignore` (`*.wasm`) keeps it out of the deploy. ORT still loads it
 from jsDelivr at runtime.
+
+## QA log (Task 11)
+
+Chrome 2026-09 on macOS (Apple Silicon), vite dev. Synthetic test images (`temp/qa/`, not committed).
+
+| Path | Model | Input → output | Time | Seams | Notes |
+|---|---|---|---|---|---|
+| WebGPU | General | 320×240 → 1280×960 (×4) | 1.2 s | n/a (1 tile) | |
+| WebGPU | General | 320×240 → 640×480 (×2) | 1.0 s | n/a | pica Lanczos per tile |
+| WebGPU | General | 2048×2048 → 8192×8192 | 5.9 s | none visible | after size-cap dialog; cancel + rerun OK |
+| WebGPU | Anime | 96×96 RGBA → 384×384 | 0.3 s | n/a | alpha preserved |
+| WebGPU | Photo | 320×240 → 1280×960 | 5.0 s | n/a | incl. 67 MB HF download; cached after |
+| WASM (`?cpu`) | General | 320×240 → 1280×960 | 0.8 s | none: boundary column diff 1.40 vs neighbours 1.33–1.55 | 2 tiles |
+| Safari 26 | all | — | — | — | **pending: needs the user** |
+| Safari `?cpu` | all | — | — | — | **pending: needs the user** |
+
+Export (Chrome): PNG/WebP keep alpha; JPEG flattens onto white. Filenames `name@4x.ext`.

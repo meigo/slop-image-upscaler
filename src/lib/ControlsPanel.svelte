@@ -49,7 +49,9 @@
 <div class="cp">
   <header class="top">
     <strong>slop-image-upscaler</strong>
-    <button class="icon-btn" onclick={onnew} title="Open another image"><ImagePlus size={16} /></button>
+    <button class="icon-btn" onclick={onnew} title="Open another image"
+      ><ImagePlus size={16} /></button
+    >
   </header>
 
   <section>
@@ -151,9 +153,7 @@
     {#if saveNotice}<p class="hint">{saveNotice}</p>{/if}
   </section>
 
-  <footer>
-    Real-ESRGAN models (BSD-3). Runs entirely in your browser — nothing is uploaded.
-  </footer>
+  <footer>Real-ESRGAN models (BSD-3). Runs entirely in your browser — nothing is uploaded.</footer>
 </div>
 
 <style>

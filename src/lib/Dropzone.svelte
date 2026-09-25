@@ -26,13 +26,7 @@
 </script>
 
 <svelte:window onpaste={paste} />
-<input
-  type="file"
-  accept="image/*"
-  hidden
-  bind:this={fileInput}
-  onchange={picked}
-/>
+<input type="file" accept="image/*" hidden bind:this={fileInput} onchange={picked} />
 <div
   class="dropzone"
   class:dragging

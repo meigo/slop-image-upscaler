@@ -2,7 +2,11 @@ import type { RasterImage } from '../types'
 
 export type ExportFormat = 'image/png' | 'image/jpeg' | 'image/webp'
 
-const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
+const EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+}
 
 /** Pass the encoded blob's type, not the requested one: Safari returns PNG for a WebP request. */
 export function exportName(sourceName: string | undefined, scale: number, mime: string): string {

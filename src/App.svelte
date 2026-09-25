@@ -151,7 +151,10 @@
       const outcome = await saveImage(blob, exportName(sourceName, scale, blob.type))
       if (outcome === 'saved' && !saveNotice) saveNotice = 'Saved.'
     } catch (err) {
-      error = { text: `Save failed: ${err instanceof Error ? err.message : String(err)}`, retry: false }
+      error = {
+        text: `Save failed: ${err instanceof Error ? err.message : String(err)}`,
+        retry: false,
+      }
     }
   }
 
@@ -214,7 +217,14 @@
       {#if result && mode === 'split'}
         <CompareView {original} {result} {viewport} width={viewW} height={viewH} />
       {:else}
-        <ImagePane image={original} label="Original" {viewport} width={viewW} height={viewH} pixelated />
+        <ImagePane
+          image={original}
+          label="Original"
+          {viewport}
+          width={viewW}
+          height={viewH}
+          pixelated
+        />
         <ImagePane image={result} label="Upscaled" {viewport} width={viewW} height={viewH} />
       {/if}
       {#if stage}<span class="stage-pill">{stage}</span>{/if}
