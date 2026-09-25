@@ -6,6 +6,8 @@ export interface ModelInfo {
   url: string
   bytes: number
   slowOnCpu: boolean
+  /** RRDB network: its ×4 feature maps (~1.2 GB per 512px tile) crashed an iPad Safari tab. */
+  desktopOnly: boolean
 }
 
 const base = import.meta.env.BASE_URL
@@ -19,6 +21,7 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     url: `${base}models/realesr-general-x4v3.onnx`,
     bytes: 4_866_395,
     slowOnCpu: false,
+    desktopOnly: false,
   },
   anime: {
     id: 'anime',
@@ -26,6 +29,7 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     url: `${base}models/realesrgan-x4plus-anime-6b.onnx`,
     bytes: 17_961_299,
     slowOnCpu: false,
+    desktopOnly: true,
   },
   photo: {
     id: 'photo',
@@ -33,8 +37,13 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     url: `https://huggingface.co/SceneWorks/real-esrgan-onnx/resolve/${HF_SHA}/real_esrgan_x4.onnx`,
     bytes: 67_051_616,
     slowOnCpu: true,
+    desktopOnly: true,
   },
 }
 
 export const MODEL_ORDER: ModelId[] = ['general', 'anime', 'photo']
 export const DEFAULT_MODEL: ModelId = 'general'
+
+export function modelAvailable(model: ModelInfo, appleTouch: boolean): boolean {
+  return !(appleTouch && model.desktopOnly)
+}

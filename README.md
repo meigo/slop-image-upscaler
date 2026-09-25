@@ -15,8 +15,9 @@ once, cached by the browser, and run locally in a Web Worker.
 
 - **Three models:**
   - **General (fast)** — realesr-general-x4v3, 4.9 MB, the default
-  - **Anime / illustration** — RealESRGAN_x4plus_anime_6B, 18 MB
-  - **Photo (high quality)** — RealESRGAN_x4plus, 67 MB, fetched from Hugging Face on first use
+  - **Anime / illustration** — RealESRGAN_x4plus_anime_6B, 18 MB, desktop only
+  - **Photo (high quality)** — RealESRGAN_x4plus, 67 MB, fetched from Hugging Face on first use,
+    desktop only
 - **×2 or ×4 output.** The models are ×4; ×2 is Lanczos-downscaled tile by tile with
   [pica](https://github.com/nodeca/pica).
 - **Split and side-by-side compare views**, with zoom and pan kept in sync; wheel, drag and pinch
@@ -28,6 +29,14 @@ once, cached by the browser, and run locally in a Web Worker.
 - **Any size up to 8192 px** on the output's long side (16.7 MP on iPhone/iPad). Bigger inputs get
   an offer to downscale first.
 - **Progress per tile, and cancel at any time.**
+
+## Limitations
+
+- **iPhone/iPad:** only the General model is offered. The Anime and Photo models are RRDB
+  networks whose ×4 feature maps need more memory than iOS/iPadOS Safari allows a tab (the Anime
+  model crashed an iPad tab); smaller tiles would fit but leave visible seams. Output there is
+  also capped at 16.7 MP, Safari's canvas limit.
+- **WebAssembly fallback:** much slower than WebGPU, especially for the Photo model.
 
 ## How it works
 

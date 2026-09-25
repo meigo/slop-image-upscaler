@@ -2,7 +2,7 @@
 <script lang="ts">
   import { Columns2, SquareSplitHorizontal, Maximize, ImagePlus } from '@lucide/svelte'
   import type { Ep, ModelId, Scale } from '../types'
-  import { MODELS, MODEL_ORDER } from './models'
+  import { MODELS, MODEL_ORDER, modelAvailable } from './models'
   import type { ExportFormat } from './exportImage'
   import { sliderFill } from './sliderFill'
 
@@ -13,6 +13,7 @@
     format = $bindable(),
     quality = $bindable(),
     ep,
+    appleTouch,
     running,
     hasResult,
     inputSize,
@@ -30,6 +31,7 @@
     format: ExportFormat
     quality: number
     ep: Ep | null
+    appleTouch: boolean // iPhone/iPad: the heavy models are unavailable
     running: boolean
     hasResult: boolean
     inputSize: { width: number; height: number }
@@ -84,10 +86,20 @@
         <span class="name">Model</span>
         <select bind:value={modelId} onchange={onsettings} disabled={running}>
           {#each MODEL_ORDER as id (id)}
-            <option value={id}>{MODELS[id].label} · {mb(MODELS[id].bytes)}</option>
+            <option value={id} disabled={!modelAvailable(MODELS[id], appleTouch)}
+              >{MODELS[id].label} · {modelAvailable(MODELS[id], appleTouch)
+                ? mb(MODELS[id].bytes)
+                : 'desktop only'}</option
+            >
           {/each}
         </select>
       </label>
+      {#if appleTouch}
+        <p class="hint">
+          Anime and Photo models need more memory than iPhone/iPad Safari allows; use them on a
+          desktop browser.
+        </p>
+      {/if}
       {#if MODELS[modelId].slowOnCpu && ep === 'wasm'}
         <p class="notice">Slow on CPU — this can take minutes per image.</p>
       {/if}

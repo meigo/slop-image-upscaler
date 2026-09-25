@@ -19,9 +19,9 @@
   const viewport = new Viewport()
   // ?cpu forces the WebAssembly path (manual QA of the fallback).
   const forceWasm = new URLSearchParams(location.search).has('cpu')
-  const maxPixels = isAppleTouch(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)
-    ? MAX_PIXELS_APPLE_TOUCH
-    : MAX_PIXELS_DESKTOP
+  // iPhone/iPad: Safari's 16.7 MP canvas limit, and only the light model (see modelAvailable).
+  const appleTouch = isAppleTouch(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)
+  const maxPixels = appleTouch ? MAX_PIXELS_APPLE_TOUCH : MAX_PIXELS_DESKTOP
 
   let original = $state<RasterImage | null>(null) // what gets upscaled (maybe downscaled to fit)
   let source: RasterImage | null = null // the image as loaded, full resolution
@@ -260,6 +260,7 @@
         bind:format
         bind:quality
         {ep}
+        {appleTouch}
         {running}
         hasResult={!!result}
         inputSize={original}
