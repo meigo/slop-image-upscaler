@@ -199,5 +199,7 @@ Chrome 2026-09 on macOS (Apple Silicon), vite dev. Synthetic test images (`temp/
 | WebGPU | Photo | 320×240 → 1280×960 | 5.0 s | n/a | incl. 67 MB HF download; cached after |
 | WASM (`?cpu`) | General | 320×240 → 1280×960 | 0.8 s | none: boundary column diff 1.40 vs neighbours 1.33–1.55 | 2 tiles |
 | Safari 26 | all | — | — | — | works (confirmed by the user, 2026-09-25) |
+| iPad Safari 26 | General | — | — | — | works, incl. Save to Files via share sheet (user, 2026-09-25) |
+| iPad Safari 26 | Anime | — | — | — | crashed the tab (RRDB ×4 feature maps ≈1.2 GB per 512px tile) → Anime/Photo disabled on iPhone/iPad |
 
 Export (Chrome): PNG/WebP keep alpha; JPEG flattens onto white. Filenames `name@4x.ext`.
