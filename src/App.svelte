@@ -8,11 +8,12 @@
   import { Viewport } from './lib/viewport.svelte'
   import { fileToRasterImage, resizeImage } from './lib/decode'
   import { fitInput, MAX_PIXELS_APPLE_TOUCH, MAX_PIXELS_DESKTOP } from './lib/limits'
-  import { isAppleTouch } from './lib/share'
+  import { isAppleTouch, saveToFilesAvailable } from './lib/share'
   import { UpscalerClient, UpscaleError } from './lib/workerClient'
   import { DEFAULT_MODEL } from './lib/models'
   import { encodeImage, exportName, type ExportFormat } from './lib/exportImage'
-  import { saveImage } from './lib/saveFile'
+  import { deliverFile, saveImage } from './lib/saveFile'
+  import ShareReadyDialog from './lib/ShareReadyDialog.svelte'
 
   const client = new UpscalerClient()
   const viewport = new Viewport()
@@ -39,6 +40,10 @@
   let dropError = $state<string | null>(null)
   let saveNotice = $state<string | null>(null)
   let tooBig = $state<{ w: number; h: number } | null>(null)
+  // iPhone/iPad save through the share sheet (Save to Files); this holds a file whose tap expired
+  // while it was being encoded, until the dialog's button provides a fresh one.
+  const saveToFiles = saveToFilesAvailable()
+  let shareReady = $state<{ file: File; error: string } | null>(null)
   let dropping = $state(false)
   let viewsW = $state(0)
   let viewsH = $state(0)
@@ -154,12 +159,20 @@
     saveNotice = null
     try {
       const blob = await encodeImage(result, format, quality)
-      const outcome = await saveImage(blob, exportName(sourceName, scale, blob.type))
-      if (outcome !== 'saved') return
-      saveNotice =
+      const name = exportName(sourceName, scale, blob.type)
+      const fallback =
         blob.type === format
-          ? 'Saved.'
+          ? null
           : `This browser can't encode ${format.split('/')[1].toUpperCase()}; saved as ${blob.type.split('/')[1].toUpperCase()}.`
+      if (saveToFiles) {
+        const file = new File([blob], name, { type: blob.type })
+        const r = await deliverFile(file)
+        if (r.kind === 'shared') saveNotice = fallback ?? `Sent ${name} to the share sheet.`
+        else if (r.kind === 'downloaded') saveNotice = fallback ?? `Downloaded ${name}.`
+        else if (r.kind === 'ready') shareReady = { file, error: r.error }
+        return
+      }
+      if ((await saveImage(blob, name)) === 'saved') saveNotice = fallback ?? 'Saved.'
     } catch (err) {
       error = {
         text: `Save failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -287,6 +300,17 @@
       </div>
     </div>
   {/if}
+{/if}
+
+{#if shareReady}
+  <ShareReadyDialog
+    file={shareReady.file}
+    error={shareReady.error}
+    onclose={(status) => {
+      shareReady = null
+      if (status) saveNotice = status
+    }}
+  />
 {/if}
 
 <style>
