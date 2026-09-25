@@ -7,3 +7,22 @@ export interface RasterImage {
 
 export type Ep = 'webgpu' | 'wasm'
 export type ModelId = 'general' | 'anime' | 'photo'
+
+export type Scale = 2 | 4
+export type UpscaleProgress =
+  | { phase: 'download'; loaded: number; total: number }
+  | { phase: 'init' }
+  | { phase: 'tiles'; done: number; total: number }
+export interface UpscaleRequest {
+  type: 'upscale'
+  jobId: number
+  image: RasterImage
+  modelId: ModelId
+  scale: Scale
+  forceWasm: boolean
+}
+export type WorkerResponse =
+  | { type: 'progress'; jobId: number; progress: UpscaleProgress }
+  | { type: 'ep'; jobId: number; ep: Ep }
+  | { type: 'result'; jobId: number; image: RasterImage }
+  | { type: 'error'; jobId: number; kind: 'download' | 'runtime'; message: string }

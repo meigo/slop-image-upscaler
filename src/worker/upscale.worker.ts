@@ -1,0 +1,75 @@
+import pica from 'pica'
+import type { Ep, InferenceSession } from './sessionTypes'
+import type { RasterImage, UpscaleRequest, WorkerResponse } from '../types'
+import { MODELS } from '../lib/models'
+import { loadModel, openModelCache, ModelDownloadError } from '../lib/modelCache'
+import { createSession, runTile } from './session'
+import { upscaleImage } from './upscaleCore'
+
+const resizer = pica({ features: ['js', 'wasm'] }) // no nested workers inside our worker
+let current: { key: string; session: InferenceSession; ep: Ep } | null = null
+
+const post = (m: WorkerResponse, transfer: Transferable[] = []) =>
+  (self as unknown as Worker).postMessage(m, transfer)
+
+async function lanczos(img: RasterImage, tw: number, th: number): Promise<RasterImage> {
+  const out = await resizer.resizeBuffer({
+    src: img.data,
+    width: img.width,
+    height: img.height,
+    toWidth: tw,
+    toHeight: th,
+    filter: 'lanczos3',
+  })
+  return {
+    width: tw,
+    height: th,
+    data: new Uint8ClampedArray(out.buffer as ArrayBuffer, out.byteOffset, out.byteLength),
+  }
+}
+
+self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
+  const { jobId, image, modelId, scale, forceWasm } = e.data
+  try {
+    const key = `${modelId}:${forceWasm}`
+    if (current?.key !== key) {
+      await current?.session.release()
+      current = null
+      const model = MODELS[modelId]
+      const bytes = await loadModel(
+        model.url,
+        (loaded, total) =>
+          post({
+            type: 'progress',
+            jobId,
+            progress: { phase: 'download', loaded, total: total || model.bytes },
+          }),
+        await openModelCache(),
+      )
+      post({ type: 'progress', jobId, progress: { phase: 'init' } })
+      current = { key, ...(await createSession(bytes, forceWasm)) }
+    }
+    const { session, ep } = current
+    post({ type: 'ep', jobId, ep })
+    const out = await upscaleImage(
+      image,
+      {
+        tile: ep === 'webgpu' ? 512 : 256,
+        pad: 16,
+        modelScale: 4,
+        outScale: scale,
+        onTile: (done, total) =>
+          post({ type: 'progress', jobId, progress: { phase: 'tiles', done, total } }),
+      },
+      { run: (input, w, h) => runTile(session, input, w, h), resize: lanczos },
+    )
+    post({ type: 'result', jobId, image: out }, [out.data.buffer])
+  } catch (err) {
+    post({
+      type: 'error',
+      jobId,
+      kind: err instanceof ModelDownloadError ? 'download' : 'runtime',
+      message: err instanceof Error ? err.message : String(err),
+    })
+  }
+}

@@ -29,11 +29,10 @@ export async function loadModel(
 
   const chunks: Uint8Array[] = []
   let loaded = 0
-  let total = 0
   try {
     const res = await fetchFn(url)
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-    total = Number(res.headers.get('content-length')) || 0
+    const total = Number(res.headers.get('content-length')) || 0
     const reader = res.body.getReader()
     for (;;) {
       const { done, value } = await reader.read()
