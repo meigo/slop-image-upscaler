@@ -6,3 +6,4 @@ export interface RasterImage {
 }
 
 export type Ep = 'webgpu' | 'wasm'
+export type ModelId = 'general' | 'anime' | 'photo'
