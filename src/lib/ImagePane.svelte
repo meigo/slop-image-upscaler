@@ -2,7 +2,8 @@
 <script lang="ts">
   import type { RasterImage } from '../types'
   import type { Viewport } from './viewport.svelte'
-  import { pinchStep, type Point } from './viewportMath'
+  import { paintRaster } from './paintRaster'
+  import { paneGestures } from './paneGestures'
 
   let {
     image,
@@ -20,59 +21,10 @@
     pixelated?: boolean
   } = $props()
 
-  let el: HTMLDivElement
-  let canvas = $state<HTMLCanvasElement | null>(null)
-  const pointers = new Map<number, Point>()
-
-  $effect(() => {
-    if (!canvas || !image) return
-    canvas.width = image.width
-    canvas.height = image.height
-    canvas
-      .getContext('2d')!
-      .putImageData(new ImageData(image.data, image.width, image.height), 0, 0)
-  })
-
-  function wheel(e: WheelEvent) {
-    e.preventDefault()
-    const r = el.getBoundingClientRect()
-    viewport.wheelAt(e.clientX - r.left, e.clientY - r.top, e.deltaY)
-  }
-  function down(e: PointerEvent) {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    ;(e.target as Element).setPointerCapture(e.pointerId)
-  }
-  function move(e: PointerEvent) {
-    const prev = pointers.get(e.pointerId)
-    if (!prev) return
-    const cur = { x: e.clientX, y: e.clientY }
-    if (pointers.size === 1) {
-      viewport.panBy(cur.x - prev.x, cur.y - prev.y)
-    } else if (pointers.size === 2) {
-      const other = [...pointers.entries()].find(([id]) => id !== e.pointerId)![1]
-      const s = pinchStep(prev, other, cur, other)
-      const r = el.getBoundingClientRect()
-      viewport.zoomAt(s.cx - r.left, s.cy - r.top, s.factor)
-      viewport.panBy(s.dx, s.dy)
-    }
-    pointers.set(e.pointerId, cur)
-  }
-  function up(e: PointerEvent) {
-    pointers.delete(e.pointerId)
-  }
+  const gestures = $derived(paneGestures(viewport))
 </script>
 
-<div
-  class="pane"
-  bind:this={el}
-  onwheel={wheel}
-  onpointerdown={down}
-  onpointermove={move}
-  onpointerup={up}
-  onpointercancel={up}
-  role="img"
-  aria-label={label}
->
+<div class="pane" {...gestures} role="img" aria-label={label}>
   <div
     class="layer"
     style:transform={`translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`}
@@ -80,14 +32,14 @@
   >
     {#if image}
       <canvas
-        bind:this={canvas}
+        use:paintRaster={image}
         style:width={`${width}px`}
         style:height={`${height}px`}
         style:image-rendering={pixelated ? 'pixelated' : null}
       ></canvas>
     {:else}
       <div class="placeholder" style:width={`${width}px`} style:height={`${height}px`}>
-        <span>Not upscaled yet</span>
+        <span>No result yet</span>
       </div>
     {/if}
   </div>

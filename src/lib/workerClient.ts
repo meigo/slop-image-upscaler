@@ -3,6 +3,7 @@ import type {
   ModelId,
   RasterImage,
   Scale,
+  Size,
   UpscaleProgress,
   UpscaleRequest,
   WorkerResponse,
@@ -17,13 +18,9 @@ export class UpscaleError extends Error {
 }
 
 export class UpscalerClient {
-  private worker: Worker
+  private worker: Worker | null = null
   private jobId = 0
   private pending: { reject: (e: Error) => void } | null = null
-
-  constructor() {
-    this.worker = this.spawn()
-  }
 
   private spawn(): Worker {
     return new Worker(new URL('../worker/upscale.worker.ts', import.meta.url), { type: 'module' })
@@ -36,16 +33,16 @@ export class UpscalerClient {
     forceWasm: boolean,
     onProgress: (p: UpscaleProgress) => void,
     onEp: (ep: Ep) => void,
+    size?: Size,
   ): Promise<RasterImage> {
     if (this.pending) this.cancel() // a new call supersedes (and stops) any unsettled job
     const jobId = ++this.jobId
-    const worker = this.worker
     return new Promise<RasterImage>((resolve, reject) => {
-      this.pending = { reject }
+      const worker = (this.worker ??= this.spawn())
       worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
         const m = e.data
         // Stale job, or a worker cancel() already replaced.
-        if (m.jobId !== this.jobId || worker !== this.worker) return
+        if (!this.pending || m.jobId !== this.jobId || worker !== this.worker) return
         if (m.type === 'progress') onProgress(m.progress)
         else if (m.type === 'ep') onEp(m.ep)
         else if (m.type === 'result') {
@@ -56,23 +53,41 @@ export class UpscalerClient {
           reject(new UpscaleError(m.kind, m.message))
         }
       }
-      worker.onerror = (e) => {
+      const fail = (e: MessageEvent | ErrorEvent) => {
         if (worker !== this.worker) return
+        worker.terminate()
+        this.worker = null
         this.pending = null
-        reject(new UpscaleError('runtime', e.message))
+        reject(new UpscaleError('runtime', 'message' in e ? e.message : 'Invalid worker response'))
       }
+      worker.onerror = fail
+      worker.onmessageerror = fail
       // Copy, then transfer the copy: the caller keeps displaying the original.
       const copy = { ...image, data: image.data.slice() }
-      const req: UpscaleRequest = { type: 'upscale', jobId, image: copy, modelId, scale, forceWasm }
-      worker.postMessage(req, [copy.data.buffer])
+      const req: UpscaleRequest = {
+        type: 'upscale',
+        jobId,
+        image: copy,
+        modelId,
+        scale,
+        forceWasm,
+        size,
+      }
+      this.pending = { reject }
+      try {
+        worker.postMessage(req, [copy.data.buffer])
+      } catch (err) {
+        this.pending = null
+        throw err
+      }
     })
   }
 
   cancel(): void {
-    this.worker.terminate()
+    this.worker?.terminate()
     this.pending?.reject(new Error('cancelled'))
     this.pending = null
     this.jobId++
-    this.worker = this.spawn()
+    this.worker = null
   }
 }

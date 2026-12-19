@@ -3,9 +3,7 @@ import {
   toPlanarRgb,
   fromPlanarRgb,
   hasAlpha,
-  alphaOf,
-  resizeChannelBilinear,
-  setAlpha,
+  resizeAlpha,
   bleedTransparent,
 } from '../src/worker/pixels'
 
@@ -34,25 +32,24 @@ describe('alpha helpers', () => {
       true,
     )
   })
-  it('extracts and writes back the alpha channel', () => {
-    const img = { width: 2, height: 1, data: new Uint8ClampedArray([1, 2, 3, 40, 5, 6, 7, 80]) }
-    expect([...alphaOf(img)]).toEqual([40, 80])
-    setAlpha(img, new Uint8ClampedArray([9, 8]))
-    expect([...img.data]).toEqual([1, 2, 3, 9, 5, 6, 7, 8])
+  it('interpolates alpha in both axes without touching RGB', () => {
+    const src = {
+      width: 2,
+      height: 2,
+      data: new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 128, 0, 0, 0, 255]),
+    }
+    const out = { width: 3, height: 3, data: new Uint8ClampedArray(36).fill(17) }
+    resizeAlpha(src, out)
+    expect([...out.data.filter((_, i) => i % 4 === 3)]).toEqual([
+      0, 32, 64, 64, 112, 160, 128, 192, 255,
+    ])
+    expect(out.data.every((v, i) => i % 4 === 3 || v === 17)).toBe(true)
   })
-})
-
-describe('resizeChannelBilinear', () => {
-  it('keeps a constant channel constant', () => {
-    const out = resizeChannelBilinear(new Uint8ClampedArray(6).fill(128), 3, 2, 12, 8)
-    expect(out.length).toBe(96)
-    expect(out.every((v) => v === 128)).toBe(true)
-  })
-  it('interpolates between neighbours and keeps edges', () => {
-    const out = resizeChannelBilinear(new Uint8ClampedArray([0, 255]), 2, 1, 8, 1)
-    expect(out[0]).toBe(0)
-    expect(out[7]).toBe(255)
-    for (let i = 1; i < 8; i++) expect(out[i]).toBeGreaterThanOrEqual(out[i - 1])
+  it('clamps both edges on a one-row image', () => {
+    const src = { width: 2, height: 1, data: new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 255]) }
+    const out = { width: 8, height: 1, data: new Uint8ClampedArray(32) }
+    resizeAlpha(src, out)
+    expect([...out.data.filter((_, i) => i % 4 === 3)]).toEqual([0, 0, 32, 96, 159, 223, 255, 255])
   })
 })
 
@@ -72,4 +69,15 @@ describe('bleedTransparent', () => {
     const img = { width: 2, height: 1, data: new Uint8ClampedArray(8) }
     expect([...bleedTransparent(img).data]).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
   })
+})
+
+it('skips the transparency flood fill when all pixels are partially visible', () => {
+  const img = { width: 1, height: 1, data: new Uint8ClampedArray([10, 20, 30, 1]) }
+  expect(bleedTransparent(img)).toBe(img)
+})
+
+it('clamps model overshoot during RGBA conversion', () => {
+  expect([...fromPlanarRgb(new Float32Array([-0.5, 0.5, 1.2]), 1, 1).data]).toEqual([
+    0, 128, 255, 255,
+  ])
 })

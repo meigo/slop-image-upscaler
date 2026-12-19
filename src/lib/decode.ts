@@ -1,18 +1,33 @@
 import type { RasterImage } from '../types'
 
 export async function fileToRasterImage(file: Blob): Promise<RasterImage> {
-  let bmp: ImageBitmap
+  const bmp = await createImageBitmap(file)
+  let canvas: OffscreenCanvas | undefined
   try {
-    bmp = await createImageBitmap(file)
-  } catch {
-    throw new Error('undecodable')
+    canvas = new OffscreenCanvas(bmp.width, bmp.height)
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    const d = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    return { width: d.width, height: d.height, data: d.data }
+  } finally {
+    bmp.close()
+    if (canvas) canvas.width = 0
   }
-  const canvas = new OffscreenCanvas(bmp.width, bmp.height)
-  const ctx = canvas.getContext('2d')!
-  ctx.drawImage(bmp, 0, 0) // transparency kept: the upscaler carries alpha through
-  bmp.close()
-  const d = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  return { width: d.width, height: d.height, data: d.data }
+}
+
+/** A later selection supersedes both success and failure of a pending decode. */
+export function createImageLoader(decode = fileToRasterImage) {
+  let latest = 0
+  return async (file: File) => {
+    const id = ++latest
+    try {
+      const image = await decode(file)
+      return id === latest ? image : null
+    } catch (err) {
+      if (id === latest) throw err
+      return null
+    }
+  }
 }
 
 /** Successive drawImage sizes, each at most a 2× reduction, ending on the target. Ported from
@@ -37,15 +52,20 @@ export function resampleSteps(
 /** Downscale for the size-cap dialog. */
 export function resizeImage(img: RasterImage, tw: number, th: number): RasterImage {
   let src = new OffscreenCanvas(img.width, img.height)
-  src.getContext('2d')!.putImageData(new ImageData(img.data, img.width, img.height), 0, 0)
-  for (const step of resampleSteps(img.width, img.height, tw, th)) {
-    const c = new OffscreenCanvas(step.w, step.h)
-    const ctx = c.getContext('2d')!
-    ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(src, 0, 0, step.w, step.h)
-    src = c
+  try {
+    src.getContext('2d')!.putImageData(new ImageData(img.data, img.width, img.height), 0, 0)
+    for (const step of resampleSteps(img.width, img.height, tw, th)) {
+      const c = new OffscreenCanvas(step.w, step.h)
+      const ctx = c.getContext('2d')!
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(src, 0, 0, step.w, step.h)
+      src.width = 0
+      src = c
+    }
+    const d = src.getContext('2d')!.getImageData(0, 0, tw, th)
+    return { width: tw, height: th, data: d.data }
+  } finally {
+    src.width = 0
   }
-  const d = src.getContext('2d')!.getImageData(0, 0, tw, th)
-  return { width: tw, height: th, data: d.data }
 }

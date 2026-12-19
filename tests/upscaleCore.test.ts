@@ -122,3 +122,25 @@ describe('upscaleImage transparent input', () => {
     expect(minSeen).toBe(1)
   })
 })
+
+it('rejects a truncated model tile instead of silently drawing black pixels', async () => {
+  await expect(
+    upscaleImage(
+      noise(3, 3),
+      { tile: 8, pad: 2, modelScale: 4, outScale: 4 },
+      {
+        ...deps,
+        run: async () => new Float32Array(2),
+      },
+    ),
+  ).rejects.toThrow('Unexpected model output size')
+})
+
+it('matches a single padded tile across fractional joins and partial edge tiles', async () => {
+  const img = noise(21, 17)
+  const options = { pad: 6, modelScale: 4, outScale: 4, size: { width: 33, height: 53 } }
+  const whole = await upscaleImage(img, { ...options, tile: 64 }, deps)
+  const tiled = await upscaleImage(img, { ...options, tile: 5 }, deps)
+  expect([tiled.width, tiled.height]).toEqual([33, 53])
+  expect(tiled.data).toEqual(whole.data)
+})

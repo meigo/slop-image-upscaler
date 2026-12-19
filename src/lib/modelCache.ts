@@ -26,9 +26,18 @@ export async function loadModel(
   fetchFn: typeof fetch = fetch,
   expectedBytes?: number,
 ): Promise<Uint8Array> {
-  const hit = await cache?.match(url)
-  if (hit) return new Uint8Array(await hit.arrayBuffer())
+  try {
+    const hit = await cache?.match(url)
+    if (hit?.ok) {
+      const bytes = new Uint8Array(await hit.arrayBuffer())
+      if (expectedBytes === undefined || bytes.length === expectedBytes) return bytes
+    }
+  } catch {
+    // Storage can become unavailable after opening. Fall through to the network.
+  }
 
+  // All shipped models have a known size. Stream into their final buffer.
+  const target = expectedBytes === undefined ? null : new Uint8Array(expectedBytes)
   const chunks: Uint8Array[] = []
   let loaded = 0
   try {
@@ -39,8 +48,13 @@ export async function loadModel(
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      chunks.push(value)
       loaded += value.length
+      if (expectedBytes !== undefined && loaded > expectedBytes) {
+        void reader.cancel().catch(() => {})
+        throw new Error(`model exceeds ${expectedBytes} bytes`)
+      }
+      if (target) target.set(value, loaded - value.length)
+      else chunks.push(value)
       onProgress(loaded, total)
     }
   } catch (err) {
@@ -48,7 +62,7 @@ export async function loadModel(
   }
   if (expectedBytes !== undefined && loaded !== expectedBytes)
     throw new ModelDownloadError(`got ${loaded} bytes, expected ${expectedBytes}`)
-  const bytes = new Uint8Array(loaded)
+  const bytes = target ?? new Uint8Array(loaded)
   let o = 0
   for (const c of chunks) {
     bytes.set(c, o)

@@ -1,7 +1,7 @@
 # slop-image-upscaler
 
 Client-side AI image upscaler. Drop a photo, an anime frame or an illustration and get it back
-×2 or ×4 with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), running on your GPU through
+at a custom size or ×2 or ×4 with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), running on your GPU through
 WebGPU, with a WebAssembly fallback where WebGPU is missing.
 
 **Live: <https://slop-image-upscaler.meigo.workers.dev/>**
@@ -18,8 +18,15 @@ once, cached by the browser, and run locally in a Web Worker.
   - **Anime / illustration** — RealESRGAN_x4plus_anime_6B, 18 MB, desktop only
   - **Photo (high quality)** — RealESRGAN_x4plus, 67 MB, fetched from Hugging Face on first use,
     desktop only
-- **×2 or ×4 output.** The models are ×4; ×2 is Lanczos-downscaled tile by tile with
-  [pica](https://github.com/nodeca/pica).
+- **Custom size.** Choose ×2, ×4 or Custom. Enter a percentage or edit either dimension in pixels.
+  Unlock the aspect ratio to set width and height independently. AI accepts dimensions at least
+  as large as the input. The models run at ×4 and other sizes use Lanczos filtering.
+- **Conventional resizing.** Choose Lanczos, bicubic or nearest neighbour for enlarging or
+  shrinking without loading a model. Nearest neighbour keeps pixel art sharp at integer scales.
+- **AI strength.** After upscaling, move the slider between a bicubic resize of the original
+  (0%) and the full model output (100%). Adjustments reuse the AI result.
+- **Copy image.** Copy the current result as a transparent-capable PNG where browser permissions
+  allow. The format and quality selectors apply to saved files.
 - **Split and side-by-side compare views**, with zoom and pan kept in sync; wheel, drag and pinch
   all work. The original is drawn with sharp pixels so you see what the model started from.
 - **Transparency preserved.** The alpha channel is carried through, and colour is filled in under

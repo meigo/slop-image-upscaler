@@ -19,6 +19,7 @@ export interface UpscaleRequest {
   image: RasterImage
   modelId: ModelId
   scale: Scale
+  size?: Size
   forceWasm: boolean
 }
 export type WorkerResponse =
@@ -26,3 +27,13 @@ export type WorkerResponse =
   | { type: 'ep'; jobId: number; ep: Ep }
   | { type: 'result'; jobId: number; image: RasterImage }
   | { type: 'error'; jobId: number; kind: 'download' | 'runtime'; message: string }
+
+export type ResizeMethod = 'lanczos' | 'bicubic' | 'nearest'
+export interface Size {
+  width: number
+  height: number
+}
+
+export type ResizeRequest =
+  | { type: 'resize'; source: RasterImage; size: Size; method: ResizeMethod }
+  | { type: 'blend'; source?: RasterImage; ai?: RasterImage; strength: number }

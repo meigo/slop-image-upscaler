@@ -2,7 +2,8 @@
 <script lang="ts">
   import type { RasterImage } from '../types'
   import type { Viewport } from './viewport.svelte'
-  import { pinchStep, type Point } from './viewportMath'
+  import { paintRaster } from './paintRaster'
+  import { paneGestures } from './paneGestures'
 
   let {
     original,
@@ -20,67 +21,19 @@
 
   let divider = $state(50) // percent
   let container: HTMLDivElement
-  let origCanvas = $state<HTMLCanvasElement | null>(null)
-  let resultCanvas = $state<HTMLCanvasElement | null>(null)
-  const pointers = new Map<number, Point>()
-  let draggingDivider = false
-
-  function paint(canvas: HTMLCanvasElement | null, img: RasterImage) {
-    if (!canvas) return
-    canvas.width = img.width
-    canvas.height = img.height
-    canvas.getContext('2d')!.putImageData(new ImageData(img.data, img.width, img.height), 0, 0)
-  }
-  $effect(() => paint(origCanvas, original))
-  $effect(() => {
-    if (result) paint(resultCanvas, result)
-  })
-
-  function wheel(e: WheelEvent) {
-    e.preventDefault()
-    const r = container.getBoundingClientRect()
-    viewport.wheelAt(e.clientX - r.left, e.clientY - r.top, e.deltaY)
-  }
-  function down(e: PointerEvent) {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    ;(e.target as Element).setPointerCapture(e.pointerId)
-  }
-  function move(e: PointerEvent) {
-    if (draggingDivider) {
-      const r = container.getBoundingClientRect()
-      divider = Math.min(98, Math.max(2, ((e.clientX - r.left) / r.width) * 100))
-      return
-    }
-    const prev = pointers.get(e.pointerId)
-    if (!prev) return
-    const cur = { x: e.clientX, y: e.clientY }
-    if (pointers.size === 1) {
-      viewport.panBy(cur.x - prev.x, cur.y - prev.y)
-    } else if (pointers.size === 2) {
-      const other = [...pointers.entries()].find(([id]) => id !== e.pointerId)![1]
-      const s = pinchStep(prev, other, cur, other)
-      const r = container.getBoundingClientRect()
-      viewport.zoomAt(s.cx - r.left, s.cy - r.top, s.factor)
-      viewport.panBy(s.dx, s.dy)
-    }
-    pointers.set(e.pointerId, cur)
-  }
-  function up(e: PointerEvent) {
-    pointers.delete(e.pointerId)
-    draggingDivider = false
+  const gestures = $derived(paneGestures(viewport))
+  let dividerPointer: number | null = null
+  function releaseDivider(e: PointerEvent) {
+    if (dividerPointer === e.pointerId) dividerPointer = null
   }
 </script>
 
 <div
   class="compare"
   bind:this={container}
-  onwheel={wheel}
-  onpointerdown={down}
-  onpointermove={move}
-  onpointerup={up}
-  onpointercancel={up}
+  {...gestures}
   role="img"
-  aria-label="Compare original and upscaled"
+  aria-label="Compare original and result"
 >
   <!-- clip-path lives on an UNtransformed wrapper so it stays in screen space
        (aligned with the divider line); the transform is on the inner layer. -->
@@ -91,7 +44,7 @@
       style:--zoom={viewport.zoom}
     >
       <canvas
-        bind:this={origCanvas}
+        use:paintRaster={original}
         style:width={`${width}px`}
         style:height={`${height}px`}
         style:image-rendering="pixelated"
@@ -105,27 +58,34 @@
       style:--zoom={viewport.zoom}
     >
       {#if result}
-        <canvas bind:this={resultCanvas} style:width={`${width}px`} style:height={`${height}px`}
+        <canvas use:paintRaster={result} style:width={`${width}px`} style:height={`${height}px`}
         ></canvas>
       {:else}
         <div class="placeholder" style:width={`${width}px`} style:height={`${height}px`}>
-          <span>Not upscaled yet</span>
+          <span>No result yet</span>
         </div>
       {/if}
     </div>
   </div>
   <span class="tag left">Original</span>
-  <span class="tag right">Upscaled</span>
+  <span class="tag right">Result</span>
   <div
     class="divider"
     style:left={`${divider}%`}
     onpointerdown={(e) => {
       e.stopPropagation()
-      draggingDivider = true
+      if (dividerPointer !== null || e.button !== 0) return
+      dividerPointer = e.pointerId
       ;(e.target as Element).setPointerCapture(e.pointerId)
     }}
-    onpointermove={move}
-    onpointerup={up}
+    onpointermove={(e) => {
+      if (e.pointerId !== dividerPointer) return
+      const r = container.getBoundingClientRect()
+      divider = Math.min(98, Math.max(2, ((e.clientX - r.left) / r.width) * 100))
+    }}
+    onpointerup={releaseDivider}
+    onpointercancel={releaseDivider}
+    onlostpointercapture={releaseDivider}
     onkeydown={(e) => {
       if (e.key === 'ArrowLeft') divider = Math.max(2, divider - 2)
       else if (e.key === 'ArrowRight') divider = Math.min(98, divider + 2)

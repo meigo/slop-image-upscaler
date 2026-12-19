@@ -1,12 +1,12 @@
-import type { RasterImage } from '../types'
+import { resizeModelTile } from './resample'
+import type { RasterImage, Size } from '../types'
 import { planTiles, extractTile, pasteTile } from './tiling'
 import {
   toPlanarRgb,
   fromPlanarRgb,
+  writePlanarRgb,
   hasAlpha,
-  alphaOf,
-  setAlpha,
-  resizeChannelBilinear,
+  resizeAlpha,
   bleedTransparent,
 } from './pixels'
 
@@ -14,7 +14,8 @@ export interface UpscaleOptions {
   tile: number // core tile size in input px
   pad: number // context px per side, cropped after inference
   modelScale: number // the model's native factor (4)
-  outScale: number // requested factor; must divide modelScale
+  outScale: number
+  size?: Size
   onTile?: (done: number, total: number) => void
 }
 
@@ -31,10 +32,12 @@ export async function upscaleImage(
   deps: UpscaleDeps,
 ): Promise<RasterImage> {
   const { tile, pad, modelScale, outScale } = opts
+  const width = opts.size?.width ?? img.width * outScale
+  const height = opts.size?.height ?? img.height * outScale
   const out: RasterImage = {
-    width: img.width * outScale,
-    height: img.height * outScale,
-    data: new Uint8ClampedArray(img.width * outScale * img.height * outScale * 4),
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4),
   }
   const alpha = hasAlpha(img)
   const src = alpha ? bleedTransparent(img) : img
@@ -42,13 +45,27 @@ export async function upscaleImage(
   for (const [i, r] of rects.entries()) {
     const t = extractTile(src, r, pad)
     const y = await deps.run(toPlanarRgb(t), t.width, t.height)
-    let up = fromPlanarRgb(y, t.width * modelScale, t.height * modelScale)
-    // Downscale the whole padded tile, then crop: the pad keeps the resize kernel off the seam.
-    if (outScale !== modelScale) up = await deps.resize(up, t.width * outScale, t.height * outScale)
-    pasteTile(out, up, r, pad, outScale)
+    if (opts.size) {
+      const up = fromPlanarRgb(y, t.width * modelScale, t.height * modelScale)
+      resizeModelTile(up, out, img, r, pad, modelScale)
+    } else if (outScale === modelScale) {
+      writePlanarRgb(
+        y,
+        out,
+        r.x * outScale,
+        r.y * outScale,
+        r.w * outScale,
+        r.h * outScale,
+        pad * outScale,
+      )
+    } else {
+      // Resize the whole padded tile before cropping to keep the kernel off the seam.
+      const up = fromPlanarRgb(y, t.width * modelScale, t.height * modelScale)
+      const resized = await deps.resize(up, t.width * outScale, t.height * outScale)
+      pasteTile(out, resized, r, pad, outScale)
+    }
     opts.onTile?.(i + 1, rects.length)
   }
-  if (alpha)
-    setAlpha(out, resizeChannelBilinear(alphaOf(img), img.width, img.height, out.width, out.height))
+  if (alpha) resizeAlpha(img, out)
   return out
 }

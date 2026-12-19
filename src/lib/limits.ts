@@ -1,4 +1,4 @@
-/** Output caps. 8192² RGBA is 256 MB — the most we hold in memory at once. iPhone/iPad Safari
+/** Output caps. One 8192² RGBA buffer alone takes 256 MiB. iPhone/iPad Safari
  *  refuses canvases over 16.7 MP, so the result could not even be displayed there. */
 export const MAX_OUTPUT_SIDE = 8192
 export const MAX_PIXELS_DESKTOP = 8192 * 8192

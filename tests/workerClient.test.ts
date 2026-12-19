@@ -99,3 +99,18 @@ describe('UpscalerClient', () => {
     await expect(p2).resolves.toBeDefined()
   })
 })
+
+it('starts a new worker after a crash and leaves none running after cancel', async () => {
+  instances.length = 0
+  const client = new UpscalerClient()
+  const run = () => client.upscale(img(), 'general', 4, false, noop, noop)
+  const first = run()
+  instances[0].onerror?.({ message: 'failed to load' })
+  await expect(first).rejects.toThrow('failed to load')
+  expect(instances[0].terminated).toBe(true)
+  const retry = run()
+  expect(instances[1].posted).toHaveLength(1)
+  client.cancel()
+  await expect(retry).rejects.toThrow('cancelled')
+  expect(instances.every((worker) => worker.terminated)).toBe(true)
+})

@@ -12,17 +12,36 @@ export function toPlanarRgb(img: RasterImage): Float32Array {
   return f
 }
 
-/** Planar float RGB in [0,1] → opaque RGBA bytes. */
-export function fromPlanarRgb(f: Float32Array, w: number, h: number): RasterImage {
-  const n = w * h
-  const data = new Uint8ClampedArray(n * 4)
-  for (let i = 0; i < n; i++) {
-    data[i * 4] = Math.round(f[i] * 255)
-    data[i * 4 + 1] = Math.round(f[n + i] * 255)
-    data[i * 4 + 2] = Math.round(f[2 * n + i] * 255)
-    data[i * 4 + 3] = 255
+/** Convert the core of a padded model output directly into its final RGBA rectangle.
+ * Uint8ClampedArray clips model values outside [0,1] after rounding. */
+export function writePlanarRgb(
+  f: Float32Array,
+  out: RasterImage,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  pad: number,
+): void {
+  const stride = width + pad * 2
+  const n = stride * (height + pad * 2)
+  if (f.length !== 3 * n) throw new Error('Unexpected model output size')
+  for (let row = 0; row < height; row++) {
+    let i = (row + pad) * stride + pad
+    let d = ((row + y) * out.width + x) * 4
+    for (let col = 0; col < width; col++, i++, d += 4) {
+      out.data[d] = Math.round(f[i] * 255)
+      out.data[d + 1] = Math.round(f[n + i] * 255)
+      out.data[d + 2] = Math.round(f[2 * n + i] * 255)
+      out.data[d + 3] = 255
+    }
   }
-  return { width: w, height: h, data }
+}
+
+export function fromPlanarRgb(f: Float32Array, width: number, height: number): RasterImage {
+  const image = { width, height, data: new Uint8ClampedArray(width * height * 4) }
+  writePlanarRgb(f, image, 0, 0, width, height, 0)
+  return image
 }
 
 export function hasAlpha(img: RasterImage): boolean {
@@ -30,25 +49,11 @@ export function hasAlpha(img: RasterImage): boolean {
   return false
 }
 
-export function alphaOf(img: RasterImage): Uint8ClampedArray {
-  const a = new Uint8ClampedArray(img.width * img.height)
-  for (let i = 0; i < a.length; i++) a[i] = img.data[i * 4 + 3]
-  return a
-}
-
-export function setAlpha(img: RasterImage, alpha: Uint8ClampedArray): void {
-  for (let i = 0; i < alpha.length; i++) img.data[i * 4 + 3] = alpha[i]
-}
-
-/** Single-channel bilinear resize with pixel-centre alignment (edges clamp). */
-export function resizeChannelBilinear(
-  src: Uint8ClampedArray,
-  w: number,
-  h: number,
-  tw: number,
-  th: number,
-): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(tw * th)
+/** Resize alpha directly between RGBA buffers, with pixel-centre alignment and clamped edges.
+ * Reading and writing in place in the respective images avoids two full channel buffers. */
+export function resizeAlpha(src: RasterImage, out: RasterImage): void {
+  const { width: w, height: h, data } = src
+  const { width: tw, height: th } = out
   for (let y = 0; y < th; y++) {
     const sy = Math.min(h - 1, Math.max(0, ((y + 0.5) * h) / th - 0.5))
     const y0 = Math.floor(sy)
@@ -59,19 +64,25 @@ export function resizeChannelBilinear(
       const x0 = Math.floor(sx)
       const x1 = Math.min(w - 1, x0 + 1)
       const fx = sx - x0
-      const top = src[y0 * w + x0] * (1 - fx) + src[y0 * w + x1] * fx
-      const bot = src[y1 * w + x0] * (1 - fx) + src[y1 * w + x1] * fx
-      out[y * tw + x] = Math.round(top * (1 - fy) + bot * fy)
+      const a = (y0 * w + x0) * 4 + 3
+      const b = (y1 * w + x0) * 4 + 3
+      const dx = (x1 - x0) * 4
+      const top = data[a] * (1 - fx) + data[a + dx] * fx
+      const bot = data[b] * (1 - fx) + data[b + dx] * fx
+      out.data[(y * tw + x) * 4 + 3] = Math.round(top * (1 - fy) + bot * fy)
     }
   }
-  return out
 }
 
-/** Copy of `img` whose fully transparent pixels take the colour of the nearest visible pixel
+/** Fill fully transparent pixels in a copy of the input with the colour of the nearest visible pixel
  *  (4-neighbour BFS). Canvases store premultiplied colour, so transparent pixels arrive as black;
  *  the RGB-only model would smear that black into anti-aliased edges as a dark fringe. */
 export function bleedTransparent(img: RasterImage): RasterImage {
   const { width: w, height: h } = img
+  // Partially transparent images may have no holes. Avoid a copy and the BFS in that case.
+  let first = 3
+  while (first < img.data.length && img.data[first] !== 0) first += 4
+  if (first >= img.data.length) return img
   const data = img.data.slice()
   const done = new Uint8Array(w * h)
   const queue = new Int32Array(w * h)

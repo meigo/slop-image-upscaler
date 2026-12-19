@@ -1,50 +1,44 @@
 <!-- src/lib/ControlsPanel.svelte -->
 <script lang="ts">
   import { Columns2, SquareSplitHorizontal, Maximize, ImagePlus } from '@lucide/svelte'
-  import type { Ep, ModelId, Scale } from '../types'
+  import type { UpscaleSession } from './upscaleSession.svelte'
+  import CustomSize from './CustomSize.svelte'
   import { MODELS, MODEL_ORDER, modelAvailable } from './models'
   import type { ExportFormat } from './exportImage'
   import { sliderFill } from './sliderFill'
 
   let {
-    modelId = $bindable(),
-    scale = $bindable(),
+    session,
+    oncopy,
     mode = $bindable(),
     format = $bindable(),
     quality = $bindable(),
-    ep,
     appleTouch,
-    running,
     hasResult,
     inputSize,
     saveNotice,
-    onupscale,
-    oncancel,
     onsave,
     onfit,
     onnew,
-    onsettings,
   }: {
-    modelId: ModelId
-    scale: Scale
+    session: UpscaleSession
+    oncopy: () => void
     mode: 'split' | 'side'
     format: ExportFormat
     quality: number
-    ep: Ep | null
     appleTouch: boolean // iPhone/iPad: the heavy models are unavailable
-    running: boolean
     hasResult: boolean
     inputSize: { width: number; height: number }
     saveNotice: string | null
-    onupscale: () => void
-    oncancel: () => void
     onsave: () => void
     onfit: () => void
     onnew: () => void
-    onsettings: () => void // model or scale changed: the old result no longer matches
   } = $props()
 
-  const SCALES: Scale[] = [2, 4]
+  const SCALES = [2, 4, 'custom'] as const
+  const running = $derived(session.running)
+  const ep = $derived(session.ep)
+  const ai = $derived(session.method === 'ai')
   const mb = (b: number) => `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`
 </script>
 
@@ -80,55 +74,113 @@
   </section>
 
   <section>
-    <h2 class="section-head">Upscale</h2>
+    <h2 class="section-head">Resize</h2>
     <div class="body">
       <label class="select-row">
-        <span class="name">Model</span>
-        <select bind:value={modelId} onchange={onsettings} disabled={running}>
-          {#each MODEL_ORDER as id (id)}
-            <option value={id} disabled={!modelAvailable(MODELS[id], appleTouch)}
-              >{MODELS[id].label} · {modelAvailable(MODELS[id], appleTouch)
-                ? mb(MODELS[id].bytes)
-                : 'desktop only'}</option
-            >
-          {/each}
+        <span class="name">Method</span>
+        <select
+          value={session.method}
+          disabled={running}
+          onchange={(e) => {
+            session.method = e.currentTarget.value as UpscaleSession['method']
+            session.settingsChanged()
+          }}
+        >
+          <option value="ai">AI · Real-ESRGAN</option>
+          <option value="lanczos">Lanczos</option>
+          <option value="bicubic">Bicubic</option>
+          <option value="nearest">Nearest neighbour</option>
         </select>
       </label>
-      {#if appleTouch}
-        <p class="hint">
-          Anime and Photo models need more memory than iPhone/iPad Safari allows; use them on a
-          desktop browser.
-        </p>
-      {/if}
-      {#if MODELS[modelId].slowOnCpu && ep === 'wasm'}
-        <p class="notice">Slow on CPU — this can take minutes per image.</p>
+      {#if ai}
+        <label class="select-row">
+          <span class="name">Model</span>
+          <select
+            bind:value={session.modelId}
+            onchange={() => session.settingsChanged()}
+            disabled={running}
+          >
+            {#each MODEL_ORDER as id (id)}
+              <option value={id} disabled={!modelAvailable(MODELS[id], appleTouch)}
+                >{MODELS[id].label} · {modelAvailable(MODELS[id], appleTouch)
+                  ? mb(MODELS[id].bytes)
+                  : 'desktop only'}</option
+              >
+            {/each}
+          </select>
+        </label>
+        {#if appleTouch}
+          <p class="hint">
+            Anime and Photo models need more memory than iPhone/iPad Safari allows; use them on a
+            desktop browser.
+          </p>
+        {/if}
+        {#if MODELS[session.modelId].slowOnCpu && ep === 'wasm'}
+          <p class="notice">Slow on CPU — this can take minutes per image.</p>
+        {/if}
       {/if}
       <div class="select-row">
-        <span class="name">Scale</span>
+        <span class="name">Size</span>
         <div class="icon-row">
           {#each SCALES as s (s)}
+            {@const selected = session.custom ? s === 'custom' : session.scale === s}
             <button
-              class:ui-on={scale === s}
-              aria-pressed={scale === s}
+              class:ui-on={selected}
+              aria-pressed={selected}
               disabled={running}
               onclick={() => {
-                scale = s
-                onsettings()
-              }}>×{s}</button
+                if (!selected) session.setPreset(s)
+              }}>{s === 'custom' ? 'Custom' : `×${s}`}</button
             >
           {/each}
         </div>
       </div>
-      <p class="hint">
-        {inputSize.width}×{inputSize.height} → {inputSize.width * scale}×{inputSize.height * scale}
-      </p>
+      {#if session.custom}
+        <CustomSize
+          input={inputSize}
+          size={session.custom}
+          disabled={running}
+          onchange={(size) => {
+            session.custom = size
+            session.settingsChanged()
+          }}
+        />
+      {/if}
+      {#if session.validation}
+        <p class="notice" role="alert">{session.validation}</p>
+      {:else}
+        <p class="hint">
+          {inputSize.width}×{inputSize.height} → {session.target.width}×{session.target.height}
+        </p>
+      {/if}
       <div class="save-buttons">
         {#if running}
-          <button class="grow" onclick={oncancel}>Cancel</button>
+          <button class="grow" onclick={() => session.cancel()}>Cancel</button>
         {:else}
-          <button class="btn-primary grow" onclick={onupscale}>Upscale</button>
+          <button
+            class="btn-primary grow"
+            disabled={!!session.validation || session.blending}
+            onclick={() => session.upscale()}>{ai ? 'Upscale' : 'Resize'}</button
+          >
         {/if}
       </div>
+      {#if ai && session.result}
+        <label class="slider-row strength">
+          <span class="name">AI strength</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={session.strength}
+            disabled={running}
+            oninput={(e) => session.adjustStrength(e.currentTarget.valueAsNumber)}
+            style={sliderFill(session.strength, 0, 100)}
+          />
+          <span class="value">{session.strength}%</span>
+        </label>
+        <p class="hint">{session.blending ? 'Updating preview…' : '0% bicubic · 100% AI'}</p>
+      {/if}
       {#if ep}
         <p class="hint">Running on {ep === 'webgpu' ? 'GPU (WebGPU)' : 'CPU (WebAssembly)'}</p>
       {/if}
@@ -159,9 +211,15 @@
       </label>
     {/if}
     <div class="save-buttons">
+      <button
+        class="grow"
+        disabled={!hasResult || running}
+        onclick={oncopy}
+        title="Copy to clipboard as PNG">Copy image</button
+      >
       <button class="grow" disabled={!hasResult || running} onclick={onsave}>Save image</button>
     </div>
-    {#if saveNotice}<p class="hint">{saveNotice}</p>{/if}
+    {#if saveNotice}<p class="hint" role="status">{saveNotice}</p>{/if}
   </section>
 
   <footer>Real-ESRGAN models (BSD-3). Runs entirely in your browser — nothing is uploaded.</footer>
@@ -223,6 +281,12 @@
   }
   .slider-row {
     grid-template-columns: 76px minmax(0, 1fr) 32px;
+  }
+  .strength {
+    margin-top: 10px;
+  }
+  .slider-row input {
+    min-width: 0;
   }
   .value {
     color: var(--color-muted);

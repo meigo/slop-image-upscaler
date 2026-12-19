@@ -40,7 +40,8 @@ self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
   const { jobId, image, modelId, scale } = e.data
 
   async function run(forceWasm: boolean): Promise<RasterImage> {
-    const key = `${modelId}:${forceWasm}`
+    // A CPU retry belongs to the original request. Keep its working session for later runs.
+    const key = `${modelId}:${e.data.forceWasm}`
     if (current?.key !== key) {
       await resetSession()
       const model = MODELS[modelId]
@@ -72,6 +73,7 @@ self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
         pad: 16,
         modelScale: 4,
         outScale: scale,
+        size: e.data.size,
         onTile: (done, total) =>
           post({ type: 'progress', jobId, progress: { phase: 'tiles', done, total } }),
       },

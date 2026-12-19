@@ -81,3 +81,48 @@ describe('loadModel size check', () => {
     expect(cache.store.size).toBe(1)
   })
 })
+
+it('replaces a truncated cache entry', async () => {
+  const cache = memCache()
+  cache.store.set('/m', bytes.slice(0, 3))
+  await loadModel('/m', () => {}, cache, okFetch, bytes.length)
+  expect(cache.store.get('/m')).toEqual(bytes)
+})
+
+it('downloads when reading storage fails', async () => {
+  const cache = memCache()
+  cache.match = async () => {
+    throw new Error('storage blocked')
+  }
+  expect(await loadModel('/m', () => {}, cache, okFetch, bytes.length)).toEqual(bytes)
+})
+
+it('streams multiple chunks into a complete, reusable cache entry', async () => {
+  const cache = memCache()
+  const download = async () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(bytes.slice(0, 2))
+          c.enqueue(bytes.slice(2))
+          c.close()
+        },
+      }),
+    )
+  const progress: number[] = []
+  expect(await loadModel('/m', (n) => progress.push(n), cache, download, bytes.length)).toEqual(
+    bytes,
+  )
+  expect(progress).toEqual([2, 6])
+  expect(
+    await loadModel(
+      '/m',
+      () => {},
+      cache,
+      async () => {
+        throw new Error('offline')
+      },
+      6,
+    ),
+  ).toEqual(bytes)
+})

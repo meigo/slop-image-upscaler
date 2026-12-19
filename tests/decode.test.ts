@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resampleSteps } from '../src/lib/decode'
+import { createImageLoader, resampleSteps } from '../src/lib/decode'
 
 describe('resampleSteps', () => {
   it('is one step for ≤2× reductions', () => {
@@ -13,4 +13,25 @@ describe('resampleSteps', () => {
       { w: 100, h: 80 },
     ])
   })
+})
+
+it('ignores late successes and failures when another image was selected', async () => {
+  const img = { width: 1, height: 1, data: new Uint8ClampedArray(4) }
+  let finish!: (image: typeof img) => void
+  const pending = new Promise<typeof img>((resolve) => {
+    finish = resolve
+  })
+  const load = createImageLoader((file) => (file.size ? Promise.resolve(img) : pending))
+  const old = load(new File([], 'old'))
+  const newest = new File(['image'], 'new')
+  await expect(load(newest)).resolves.toBe(img)
+  finish(img)
+  await expect(old).resolves.toBeNull()
+  const fail = createImageLoader((file) =>
+    file.size ? Promise.resolve(img) : Promise.reject(new Error('bad')),
+  )
+  const stale = fail(new File([], 'bad'))
+  await fail(newest)
+  await expect(stale).resolves.toBeNull()
+  await expect(fail(new File([], 'bad'))).rejects.toThrow('bad')
 })

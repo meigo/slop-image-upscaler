@@ -1,21 +1,19 @@
 <!-- src/App.svelte -->
 <script lang="ts">
-  import type { Ep, ModelId, RasterImage, Scale, UpscaleProgress } from './types'
+  import { onDestroy } from 'svelte'
   import Dropzone from './lib/Dropzone.svelte'
   import ControlsPanel from './lib/ControlsPanel.svelte'
   import CompareView from './lib/CompareView.svelte'
   import ImagePane from './lib/ImagePane.svelte'
   import { Viewport } from './lib/viewport.svelte'
-  import { fileToRasterImage, resizeImage } from './lib/decode'
-  import { fitInput, MAX_PIXELS_APPLE_TOUCH, MAX_PIXELS_DESKTOP } from './lib/limits'
+  import { createImageLoader } from './lib/decode'
+  import { MAX_PIXELS_APPLE_TOUCH, MAX_PIXELS_DESKTOP } from './lib/limits'
   import { isAppleTouch, saveToFilesAvailable } from './lib/share'
-  import { UpscalerClient, UpscaleError } from './lib/workerClient'
-  import { DEFAULT_MODEL } from './lib/models'
-  import { encodeImage, exportName, type ExportFormat } from './lib/exportImage'
-  import { deliverFile, saveImage } from './lib/saveFile'
+  import type { ExportFormat } from './lib/exportImage'
+  import { UpscaleSession } from './lib/upscaleSession.svelte'
   import ShareReadyDialog from './lib/ShareReadyDialog.svelte'
 
-  const client = new UpscalerClient()
+  const loadImage = createImageLoader()
   const viewport = new Viewport()
   // ?cpu forces the WebAssembly path (manual QA of the fallback).
   const forceWasm = new URLSearchParams(location.search).has('cpu')
@@ -23,35 +21,31 @@
   const appleTouch = isAppleTouch(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)
   const maxPixels = appleTouch ? MAX_PIXELS_APPLE_TOUCH : MAX_PIXELS_DESKTOP
 
-  let original = $state<RasterImage | null>(null) // what gets upscaled (maybe downscaled to fit)
-  let source: RasterImage | null = null // the image as loaded, full resolution
-  let downscaledFor: Scale | null = null // the scale `original` was shrunk to fit
-  let result = $state<RasterImage | null>(null)
-  let sourceName = $state<string | undefined>(undefined)
-  let modelId = $state<ModelId>(DEFAULT_MODEL)
-  let scale = $state<Scale>(4)
+  const session = new UpscaleSession(maxPixels, forceWasm)
+  const { saver } = session
+  onDestroy(() => session.dispose())
+  const original = $derived(session.original)
+  const result = $derived(session.result)
+  const scale = $derived(session.scale)
+  const error = $derived(session.error)
+  const tooBig = $derived(session.tooBig)
   let mode = $state<'split' | 'side'>('side')
   let format = $state<ExportFormat>('image/png')
   let quality = $state(0.92)
-  let ep = $state<Ep | null>(null)
-  let running = $state(false)
-  let stage = $state<string | null>(null)
-  let error = $state<{ text: string; retry: boolean } | null>(null)
   let dropError = $state<string | null>(null)
-  let saveNotice = $state<string | null>(null)
-  let tooBig = $state<{ w: number; h: number } | null>(null)
-  // iPhone/iPad save through the share sheet (Save to Files); this holds a file whose tap expired
-  // while it was being encoded, until the dialog's button provides a fresh one.
   const saveToFiles = saveToFilesAvailable()
-  let shareReady = $state<{ file: File; error: string } | null>(null)
   let dropping = $state(false)
   let viewsW = $state(0)
   let viewsH = $state(0)
   let imageInput: HTMLInputElement
 
   // View space = output pixels, known before the run so the panes don't jump when it lands.
-  const viewW = $derived(original ? original.width * scale : 0)
-  const viewH = $derived(original ? original.height * scale : 0)
+  const viewW = $derived(
+    original && !session.validation ? session.target.width : (original?.width ?? 0),
+  )
+  const viewH = $derived(
+    original && !session.validation ? session.target.height : (original?.height ?? 0),
+  )
   const twoColumn = $derived(mode === 'side')
 
   function fit() {
@@ -66,119 +60,36 @@
 
   async function handleFile(file: File) {
     try {
-      const img = await fileToRasterImage(file)
-      if (running) cancel()
-      original = source = img
-      downscaledFor = null
-      result = null
-      sourceName = file.name
-      tooBig = null // a size-cap dialog belongs to the image it was raised for
-      error = dropError = saveNotice = null
+      const img = await loadImage(file)
+      if (!img) return
+      session.replace(img, file.name)
+      dropError = null
       viewport.touched = false
     } catch {
       dropError = "That file isn't an image this browser can open."
-      if (original) error = { text: dropError, retry: false }
+      if (original) session.error = { text: dropError, retry: false }
     }
   }
 
-  function settingsChanged() {
-    result = null
-    saveNotice = null
-    // A downscale only fits the scale it was made for: go back to full resolution, and let the
-    // size check on the next Upscale decide again.
-    if (source && downscaledFor !== null && scale !== downscaledFor) {
-      original = source
-      downscaledFor = null
-    }
-  }
-
-  function upscale() {
-    if (!original) return
-    const f = fitInput(original.width, original.height, scale, maxPixels)
-    if (!f.ok) {
-      tooBig = { w: f.w, h: f.h }
-      return
-    }
-    void run(original)
-  }
-
-  function acceptDownscale() {
-    if (!original || !tooBig) return
-    original = resizeImage(original, tooBig.w, tooBig.h)
-    downscaledFor = scale
-    tooBig = null
-    void run(original)
-  }
-
-  function describe(p: UpscaleProgress): string {
-    if (p.phase === 'download')
-      return p.total
-        ? `Downloading model… ${Math.round((p.loaded / p.total) * 100)}%`
-        : `Downloading model… ${(p.loaded / 1e6).toFixed(1)} MB`
-    if (p.phase === 'init') return 'Starting model…'
-    return `Upscaling… tile ${p.done}/${p.total}`
-  }
-
-  async function run(img: RasterImage) {
-    running = true
-    error = null
-    saveNotice = null
-    stage = 'Starting…'
-    try {
-      result = await client.upscale(
-        img,
-        modelId,
-        scale,
-        forceWasm,
-        (p) => (stage = describe(p)),
-        (e) => (ep = e),
-      )
-    } catch (err) {
-      if (err instanceof Error && err.message === 'cancelled') return
-      if (err instanceof UpscaleError && err.kind === 'download')
-        error = { text: "Couldn't download the model files. Check your connection.", retry: true }
-      else
-        error = {
-          text: `Upscaling failed (${err instanceof Error ? err.message : String(err)}). Try a smaller image or the General model.`,
-          retry: false,
-        }
-    } finally {
-      running = false
-      stage = null
-    }
-  }
-
-  function cancel() {
-    client.cancel()
-    running = false
-    stage = null
+  async function copy() {
+    if (!result || session.blending || session.running) return
+    session.error = null
+    const failure = await saver.copy(result)
+    if (failure) session.error = { text: failure, retry: false }
   }
 
   async function save() {
-    if (!result) return
-    saveNotice = null
-    try {
-      const blob = await encodeImage(result, format, quality)
-      const name = exportName(sourceName, scale, blob.type)
-      const fallback =
-        blob.type === format
-          ? null
-          : `This browser can't encode ${format.split('/')[1].toUpperCase()}; saved as ${blob.type.split('/')[1].toUpperCase()}.`
-      if (saveToFiles) {
-        const file = new File([blob], name, { type: blob.type })
-        const r = await deliverFile(file)
-        if (r.kind === 'shared') saveNotice = fallback ?? `Sent ${name} to the share sheet.`
-        else if (r.kind === 'downloaded') saveNotice = fallback ?? `Downloaded ${name}.`
-        else if (r.kind === 'ready') shareReady = { file, error: r.error }
-        return
-      }
-      if ((await saveImage(blob, name)) === 'saved') saveNotice = fallback ?? 'Saved.'
-    } catch (err) {
-      error = {
-        text: `Save failed: ${err instanceof Error ? err.message : String(err)}`,
-        retry: false,
-      }
-    }
+    if (!result || session.blending || session.running) return
+    session.error = null
+    const failure = await saver.save(
+      result,
+      session.sourceName,
+      session.custom ?? scale,
+      format,
+      quality,
+      saveToFiles,
+    )
+    if (failure) session.error = { text: failure, retry: false }
   }
 
   // Drop and paste work over the editor too (the Dropzone owns them on the start screen).
@@ -228,8 +139,7 @@
     <div class="intro">
       <h1>slop-image-upscaler</h1>
       <p>
-        Upscale photos and anime ×2 or ×4 with Real-ESRGAN, running on your GPU in the browser.
-        Nothing is uploaded.
+        Upscale with Real-ESRGAN or resize to exact dimensions in your browser. Nothing is uploaded.
       </p>
       <Dropzone onfile={handleFile} error={dropError} />
     </div>
@@ -248,32 +158,27 @@
           height={viewH}
           pixelated
         />
-        <ImagePane image={result} label="Upscaled" {viewport} width={viewW} height={viewH} />
+        <ImagePane image={result} label="Result" {viewport} width={viewW} height={viewH} />
       {/if}
-      {#if stage}<span class="stage-pill">{stage}</span>{/if}
+      {#if session.stage}<span class="stage-pill">{session.stage}</span>{/if}
     </div>
     <aside class="panel">
       <ControlsPanel
-        bind:modelId
-        bind:scale
+        {session}
+        oncopy={copy}
         bind:mode
         bind:format
         bind:quality
-        {ep}
         {appleTouch}
-        {running}
-        hasResult={!!result}
+        hasResult={!!result && !saver.busy && !session.blending}
         inputSize={original}
-        {saveNotice}
-        onupscale={upscale}
-        oncancel={cancel}
+        saveNotice={saver.notice}
         onsave={save}
         onfit={() => {
           viewport.touched = false
           fit()
         }}
         onnew={() => imageInput.click()}
-        onsettings={settingsChanged}
       />
     </aside>
   </div>
@@ -281,8 +186,8 @@
   {#if error}
     <div class="toast" role="alert">
       {error.text}
-      {#if error.retry}<button class="retry" onclick={upscale}>Retry</button>{/if}
-      <button onclick={() => (error = null)} aria-label="Dismiss">×</button>
+      {#if error.retry}<button class="retry" onclick={() => session.upscale()}>Retry</button>{/if}
+      <button onclick={() => (session.error = null)} aria-label="Dismiss">×</button>
     </div>
   {/if}
   {#if tooBig}
@@ -295,21 +200,23 @@
           {tooBig.w}×{tooBig.h} first?
         </p>
         <div class="actions">
-          <button onclick={() => (tooBig = null)}>Cancel</button>
-          <button class="btn-primary" onclick={acceptDownscale}>Downscale and upscale</button>
+          <button onclick={() => (session.tooBig = null)}>Cancel</button>
+          <button class="btn-primary" onclick={() => session.acceptDownscale()}
+            >Downscale and upscale</button
+          >
         </div>
       </div>
     </div>
   {/if}
 {/if}
 
-{#if shareReady}
+{#if saver.ready}
   <ShareReadyDialog
-    file={shareReady.file}
-    error={shareReady.error}
+    file={saver.ready.file}
+    error={saver.ready.error}
     onclose={(status) => {
-      shareReady = null
-      if (status) saveNotice = status
+      saver.ready = null
+      if (status) saver.notice = status
     }}
   />
 {/if}
@@ -320,6 +227,7 @@
     grid-template-columns: 1fr 300px;
     grid-template-rows: minmax(0, 1fr);
     height: 100vh;
+    height: 100dvh;
   }
   .views {
     display: grid;
@@ -352,6 +260,7 @@
   }
   .empty {
     height: 100vh;
+    height: 100dvh;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -444,5 +353,26 @@
     display: flex;
     justify-content: flex-end;
     gap: 6px;
+  }
+  @media (max-width: 640px) {
+    .app-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) min(48dvh, 360px);
+    }
+    .views {
+      min-height: 0;
+    }
+    .panel {
+      border-left: 0;
+      border-top: 1px solid var(--color-line);
+    }
+    .toast {
+      left: 12px;
+      right: 12px;
+    }
+    .intro,
+    .dialog {
+      padding: 16px;
+    }
   }
 </style>

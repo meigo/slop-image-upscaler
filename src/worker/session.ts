@@ -41,7 +41,7 @@ export async function runTile(
   const feeds = { [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, h, w]) }
   const out = (await session.run(feeds))[session.outputNames[0]]
   const data = out.data as Float32Array
-  for (let i = 0; i < data.length; i++) data[i] = Math.min(1, Math.max(0, data[i]))
+  // RGBA conversion writes into Uint8ClampedArray, which already clips model overshoot.
   out.dispose()
   return data
 }
